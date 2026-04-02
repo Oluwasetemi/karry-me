@@ -36,6 +36,8 @@ No SSR. Auth state lives in React context, bootstrapped from `localStorage` on p
 | Route | Access | shadcn Block | Description |
 |---|---|---|---|
 | `/login` | Public | `login-02` | Email + password login form. Redirects to `/` if already authenticated. |
+| `/forgot-password` | Public | `login-02` (adapted) | Email entry form to request a password reset link. |
+| `/reset-password` | Public | `login-02` (adapted) | New password + confirm form, consumes `?token=` query param from email link. |
 | `/` | Protected | `dashboard-01` | Overview: active students count, recent auth events, PartyKit live feed. |
 | `/students` | Protected | `data-table` | Paginated table of all students — name, email, last login, status. |
 | `/students/$studentId` | Protected | `settings` | Individual student detail: profile + auth event log. |
@@ -84,6 +86,22 @@ This is the primary teaching artefact for protected routing in TypeScript — st
 2. Token cleared from `localStorage` and Auth Context
 3. Redirect to `/login`
 
+### Forgot Password
+1. Admin visits `/forgot-password` (linked from login form)
+2. Enters email and submits
+3. `POST /auth/forgot-password` → API sends reset email
+4. UI shows success state: "Check your inbox" — no error detail exposed (prevents email enumeration)
+5. `sonner` toast confirms submission regardless of whether email exists
+
+### Reset Password
+1. Admin clicks link in email → lands on `/reset-password?token=<reset-token>`
+2. TanStack Router's `useSearch` extracts the `token` query param
+3. If `token` is absent → redirect to `/forgot-password`
+4. Admin enters new password + confirm password (client-side match validation)
+5. `POST /auth/reset-password` with `{ token, password }` → API validates token and updates password
+6. On success → redirect to `/login` with `sonner` toast: "Password updated, please log in"
+7. On failure (expired/invalid token) → error state with link back to `/forgot-password`
+
 ---
 
 ## TypeScript Types (teaching artefacts)
@@ -108,11 +126,22 @@ interface AdminUser {
   role: 'admin'
 }
 
+interface ForgotPasswordPayload {
+  email: string
+}
+
+interface ResetPasswordPayload {
+  token: string
+  password: string
+}
+
 interface AuthContext {
   user: AdminUser | null
   token: AuthToken | null
   login: (payload: LoginPayload) => Promise<void>
   logout: () => Promise<void>
+  forgotPassword: (payload: ForgotPasswordPayload) => Promise<void>
+  resetPassword: (payload: ResetPasswordPayload) => Promise<void>
 }
 ```
 
@@ -127,6 +156,8 @@ Students read these types to understand the auth contract before studying any lo
 | `POST` | `/auth/login` | Authenticate, receive token |
 | `GET` | `/auth/me` | Validate token, load admin profile |
 | `POST` | `/auth/logout` | Invalidate server-side session |
+| `POST` | `/auth/forgot-password` | Request password reset email |
+| `POST` | `/auth/reset-password` | Submit new password with reset token |
 | `GET` | `/students` | Fetch all students (paginated) |
 | `GET` | `/students/:id` | Fetch individual student + auth event log |
 
@@ -172,6 +203,8 @@ src/
 ├── routes/
 │   ├── __root.tsx          # sidebar-07 shell layout + auth context provider
 │   ├── login.tsx           # login-02 block
+│   ├── forgot-password.tsx # login-02 adapted — email entry only
+│   ├── reset-password.tsx  # login-02 adapted — new password + confirm, reads ?token=
 │   ├── index.tsx           # dashboard-01 block
 │   ├── students.tsx        # data-table block
 │   ├── students.$studentId.tsx
@@ -184,7 +217,7 @@ src/
 ├── hooks/
 │   └── use-party-auth.ts   # PartyKit hook for live auth events
 └── types/
-    └── auth.ts             # LoginPayload, AuthToken, AdminUser, AuthContext
+    └── auth.ts             # LoginPayload, ForgotPasswordPayload, ResetPasswordPayload, AuthToken, AdminUser, AuthContext
 ```
 
 ---
@@ -192,11 +225,13 @@ src/
 ## Pedagogical Arc (for students reading the code)
 
 ```
-1. types/auth.ts        → What does an auth system look like in TypeScript?
-2. context/auth-context → How is auth state shared across a React app?
-3. lib/http-client.ts   → How does a token attach to every API request?
-4. routes/__root.tsx    → How does the router enforce authentication?
-5. routes/login.tsx     → How does a login form connect to all of the above?
+1. types/auth.ts              → What does an auth system look like in TypeScript?
+2. context/auth-context       → How is auth state shared across a React app?
+3. lib/http-client.ts         → How does a token attach to every API request?
+4. routes/__root.tsx          → How does the router enforce authentication?
+5. routes/login.tsx           → How does a login form connect to all of the above?
+6. routes/forgot-password.tsx → How do you safely initiate a password reset?
+7. routes/reset-password.tsx  → How does a one-time token flow work end-to-end?
 ```
 
 Each file answers one question. Students read them in order.
