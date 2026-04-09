@@ -6,6 +6,8 @@ export default setemiojo(
     typescript: true,
   },
   {
-    rules: {},
+    rules: {
+      "react-refresh/only-export-components": "off",
+    },
   },
 );
